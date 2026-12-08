@@ -26,7 +26,11 @@ struct MinerApp: App {
             Divider()
             Button("Quit Qbitcoin Miner") { miner.stop(); NSApp.terminate(nil) }
         } label: {
-            Image(systemName: miner.running ? "cpu.fill" : "cpu").accessibilityLabel("Qbitcoin Miner, \(miner.status)")
+            HStack(spacing: 4) {
+                Image(systemName: miner.running ? "cpu.fill" : "cpu")
+                if miner.running { Text("\(miner.rate.formatted(.number.precision(.fractionLength(1))))/s").monospacedDigit() }
+            }
+            .accessibilityLabel("Qbitcoin Miner, \(miner.status), \(miner.rate.formatted()) attempts per second")
         }
     }
 }
@@ -79,7 +83,7 @@ struct MinerView: View {
                         let base = miner.chain == .aden ? "https://explorer.postquantumbtc.org/aden" : "https://explorer.postquantumbtc.org"
                         Link("Block #\(String(block.height)) ↗", destination: URL(string: "\(base)/block/\(block.hash)")!)
                             .accessibilityLabel("Open block \(block.height) in Explorer")
-                        Text("\(block.attempts.formatted()) attempts  ·  \(block.seconds.formatted(.number.precision(.fractionLength(2)))) s  ·  \(amount(block.reward))")
+                        Text("\(block.attempts.formatted()) attempts  ·  \(searchTime(block.seconds))  ·  \(amount(block.reward))")
                             .monospacedDigit()
                     } else {
                         Text("No blocks found on this Mac yet.").foregroundStyle(.secondary)
@@ -97,5 +101,10 @@ struct MinerView: View {
             Text(label).font(.callout).foregroundStyle(.secondary)
             Text(value).font(.title2.weight(.medium)).monospacedDigit()
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func searchTime(_ seconds: Double) -> String {
+        if seconds < 1 { return (seconds * 1000).formatted(.number.precision(.fractionLength(1))) + " ms" }
+        return seconds.formatted(.number.precision(.fractionLength(2))) + " s"
     }
 }
