@@ -20,7 +20,6 @@ struct RecordedBlock {
 }
 struct MinerSettings: Equatable {
     var address: String
-    var network: Chain
     var onlyOnAC: Bool
 }
 
@@ -59,8 +58,18 @@ final class History {
             """)
         try query("""
             CREATE TABLE IF NOT EXISTS preferences (
-                id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL, network TEXT NOT NULL, only_on_ac INTEGER NOT NULL)
+                id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL, only_on_ac INTEGER NOT NULL)
             """)
+        try query("BEGIN IMMEDIATE")
+        do {
+            var hasNetworkPreference = false
+            try query("SELECT 1 FROM pragma_table_info('preferences') WHERE name='network'") { _ in hasNetworkPreference = true }
+            if hasNetworkPreference { try query("ALTER TABLE preferences DROP COLUMN network") }
+            try query("COMMIT")
+        } catch {
+            try? query("ROLLBACK")
+            throw error
+        }
     }
     deinit { sqlite3_close(db) }
 
@@ -93,22 +102,18 @@ final class History {
     }
 
     func restoreSettings(migrating previous: MinerSettings) throws -> MinerSettings {
-        try query("INSERT OR IGNORE INTO preferences(id,address,network,only_on_ac) VALUES(1,?,?,?)",
-                  [.text(previous.address), .text(previous.network.rawValue), .integer(previous.onlyOnAC ? 1 : 0)])
+        try query("INSERT OR IGNORE INTO preferences(id,address,only_on_ac) VALUES(1,?,?)",
+                  [.text(previous.address), .integer(previous.onlyOnAC ? 1 : 0)])
         var result = previous
-        try query("SELECT address,network,only_on_ac FROM preferences WHERE id=1") { s in
+        try query("SELECT address,only_on_ac FROM preferences WHERE id=1") { s in
             result.address = String(cString: sqlite3_column_text(s, 0))
-            result.network = Chain(rawValue: String(cString: sqlite3_column_text(s, 1))) ?? .aden
-            result.onlyOnAC = sqlite3_column_int(s, 2) != 0
+            result.onlyOnAC = sqlite3_column_int(s, 1) != 0
         }
         return result
     }
 
     func saveAddress(_ value: String) throws {
         try query("UPDATE preferences SET address=? WHERE id=1", [.text(value)])
-    }
-    func saveNetwork(_ value: Chain) throws {
-        try query("UPDATE preferences SET network=? WHERE id=1", [.text(value.rawValue)])
     }
     func savePowerPreference(_ value: Bool) throws {
         try query("UPDATE preferences SET only_on_ac=? WHERE id=1", [.integer(value ? 1 : 0)])

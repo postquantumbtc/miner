@@ -14,15 +14,15 @@ import Foundation
         }
         if args.count == 2 { print("Core reference vectors passed on Neural Engine."); return }
         let search = Search(engine: engine, utility: URL(fileURLWithPath: args[2]))
-        let payout = try Payout(args[4], on: .regtest)
+        let payout = try Payout(args[4])
         let service = Service(base: URL(string: args[3])!)
         for height in 1...2 {
-            guard let (template, _) = try await service.work(.regtest) else { throw MinerError("Missing work") }
+            guard let (template, _) = try await service.work(payout.chain) else { throw MinerError("Missing work") }
             try await search.prepare(template, payout: payout)
             while true {
                 let slice = try await search.advance()
                 if let found = slice.solution {
-                    let status = try await service.status(.regtest, hash: found.hash, submit: found.wire)
+                    let status = try await service.status(payout.chain, hash: found.hash, submit: found.wire)
                     guard found.height == height, status.state == .active else { throw MinerError("Not on active chain") }
                     print("\(found.height) \(found.hash) \(found.attempts) \(found.seconds) \(found.reward)")
                     break

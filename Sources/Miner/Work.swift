@@ -82,6 +82,7 @@ struct Payout {
     let address: String
     let script: String
 
+    static let invalidAddressMessage = "Enter a valid Mainnet (qbc1z…) or Aden Testnet (aden1z…) receiving address."
     private static let alphabet = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l".utf8)
     private static let bech32m: UInt32 = 0x2bc830a3
 
@@ -96,14 +97,15 @@ struct Payout {
         return checksum
     }
 
-    init(_ text: String, on chain: Chain) throws {
+    init(_ text: String) throws {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let error = MinerError("Enter a valid Mainnet (qbc1z…) or Aden Testnet (aden1z…) receiving address.")
-        guard value.utf8.count <= 90, value == value.lowercased() || value == value.uppercased() else { throw error }
+        let error = MinerError(Self.invalidAddressMessage)
+        guard value.utf8.count <= 90, value.utf8.allSatisfy({ $0 < 128 }),
+              value == value.lowercased() || value == value.uppercased() else { throw error }
         let address = value.lowercased()
         guard let split = address.lastIndex(of: "1") else { throw error }
         let hrp = String(address[..<split])
-        guard [Chain.main.addressPrefix, Chain.aden.addressPrefix, chain.addressPrefix].contains(hrp) else { throw error }
+        guard let chain = Chain.allCases.first(where: { $0.addressPrefix == hrp }) else { throw error }
         let words = try address[address.index(after: split)...].utf8.map { char -> UInt8 in
             guard let index = Self.alphabet.firstIndex(of: char) else { throw error }
             return UInt8(index)
@@ -120,12 +122,8 @@ struct Payout {
             }
         }
         guard program.count == 32, bits == 4, accumulator & 15 == 0 else { throw error }
-        // Both public networks pay the same witness program. Encode that program for the selected chain.
-        let payload = Array(words.dropLast(6))
-        let remainder = Self.polymod(chain.addressPrefix, payload + [0, 0, 0, 0, 0, 0]) ^ Self.bech32m
-        let check = (0..<6).map { UInt8((remainder >> (5 * (5 - $0))) & 31) }
         self.chain = chain
-        self.address = chain.addressPrefix + "1" + String(decoding: (payload + check).map { Self.alphabet[Int($0)] }, as: UTF8.self)
+        self.address = address
         script = "5220" + program.hex
     }
 }

@@ -66,37 +66,32 @@ struct MinerView: View {
                 }
                 .accessibilityElement(children: .ignore).accessibilityLabel("Qbitcoin Miner")
                 Spacer()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Network").font(.caption).foregroundStyle(.secondary)
-                    Picker("Mining network", selection: $miner.chain) {
-                        Text(Chain.aden.name).tag(Chain.aden)
-                        Text(Chain.main.name).tag(Chain.main)
+                if let chain = miner.payout?.chain {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("Network").font(.caption).foregroundStyle(.secondary)
+                        Text(chain.name)
                     }
-                    .pickerStyle(.segmented).labelsHidden()
-                    .accessibilityHint("Changing the network stops the current mining session.")
-                }.fixedSize()
+                    .accessibilityElement(children: .combine)
+                }
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text("Wallet address").font(.headline)
-                TextField("Enter your receiving address", text: $miner.address)
+                TextField("Enter a qbc1z… or aden1z… receiving address", text: $miner.address)
                     .textFieldStyle(.roundedBorder).controlSize(.large)
                     .accessibilityLabel("Wallet address").disabled(miner.running)
                     .onSubmit { miner.start() }
+                if miner.payout == nil && !miner.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(Payout.invalidAddressMessage).font(.callout).foregroundStyle(.red)
+                }
                 Link("Create a wallet", destination: walletURL)
                     .accessibilityHint("Opens Qbitcoin Wallet in your browser")
-                if let converted = miner.convertedAddress {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(miner.chain.name) payout address").font(.caption.weight(.medium))
-                        Text(converted).font(.caption.monospaced()).textSelection(.enabled)
-                    }.foregroundStyle(.secondary)
-                }
             }
             HStack {
                 Button(miner.running ? "Stop Mining" : "Start Mining") {
                     if miner.running { miner.stop() } else { miner.start() }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).tint(accent)
-                .disabled(!miner.running && miner.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!miner.running && miner.payout == nil)
                 Spacer()
                 Text(miner.status).foregroundStyle(.secondary)
             }
@@ -105,27 +100,29 @@ struct MinerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
-            HStack(alignment: .top, spacing: 24) {
-                metric("Mining speed", miner.rate.formatted(.number.precision(.fractionLength(1))) + " attempts/s")
-                metric("Total mined on this Mac", amount(miner.totals.earned))
-            }
-            if miner.totals.maturing > 0 {
-                Text("Maturing: \(amount(miner.totals.maturing))").foregroundStyle(.secondary)
-            }
-            GroupBox {
-                VStack(alignment: .leading, spacing: 9) {
-                    if let block = miner.totals.last {
-                        let base = miner.chain == .aden ? "https://explorer.postquantumbtc.org/aden" : "https://explorer.postquantumbtc.org"
-                        Link("Block #\(String(block.height)) ↗", destination: URL(string: "\(base)/block/\(block.hash)")!)
-                            .accessibilityLabel("Open block \(block.height) in Explorer")
-                        Text("\(block.attempts.formatted()) attempts  ·  \(searchTime(block.seconds))  ·  \(amount(block.reward))")
-                            .monospacedDigit()
-                    } else {
-                        Text("No blocks found on this Mac yet.").foregroundStyle(.secondary)
-                    }
+            if let chain = miner.payout?.chain {
+                HStack(alignment: .top, spacing: 24) {
+                    metric("Mining speed", miner.rate.formatted(.number.precision(.fractionLength(1))) + " attempts/s")
+                    metric("Total mined on this Mac", amount(miner.totals.earned))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(6)
-            } label: { Text("Last block found").font(.headline) }
+                if miner.totals.maturing > 0 {
+                    Text("Maturing: \(amount(miner.totals.maturing))").foregroundStyle(.secondary)
+                }
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 9) {
+                        if let block = miner.totals.last {
+                            let base = chain == .aden ? "https://explorer.postquantumbtc.org/aden" : "https://explorer.postquantumbtc.org"
+                            Link("Block #\(String(block.height)) ↗", destination: URL(string: "\(base)/block/\(block.hash)")!)
+                                .accessibilityLabel("Open block \(block.height) in Explorer")
+                            Text("\(block.attempts.formatted()) attempts  ·  \(searchTime(block.seconds))  ·  \(amount(block.reward))")
+                                .monospacedDigit()
+                        } else {
+                            Text("This Mac hasn’t found a block on \(chain.name) yet.").foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                } label: { Text("Last block found").font(.headline) }
+            }
             Toggle("Only mine on power adapter", isOn: $miner.onlyOnAC).toggleStyle(.checkbox)
         }
         .padding(26).frame(width: 534).tint(accent)

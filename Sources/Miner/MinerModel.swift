@@ -8,17 +8,12 @@ final class MinerModel: ObservableObject {
     @Published var address: String {
         didSet {
             guard oldValue != address else { return }
-            if !running { error = nil }
-            do { try history?.saveAddress(address) } catch { self.error = error.localizedDescription }
-        }
-    }
-    @Published var chain: Chain {
-        didSet {
-            guard oldValue != chain else { return }
             if running { stop() }
             error = nil
-            do { try history?.saveNetwork(chain) } catch { self.error = error.localizedDescription }
-            displayTotals()
+            let previousChain = payout?.chain
+            payout = try? Payout(address)
+            do { try history?.saveAddress(address) } catch { self.error = error.localizedDescription }
+            if payout?.chain != previousChain { displayTotals() }
         }
     }
     @Published var onlyOnAC: Bool {
@@ -33,12 +28,8 @@ final class MinerModel: ObservableObject {
     @Published private(set) var rate: Double = 0
     @Published private(set) var totals = Totals()
     @Published private(set) var error: String?
+    private(set) var payout: Payout?
 
-    var convertedAddress: String? {
-        guard let payout = try? Payout(address, on: chain),
-              payout.address != address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
-        return payout.address
-    }
     private let service = Service()
     private var history: History?
     private var worker: Task<Void, Never>?
@@ -46,7 +37,6 @@ final class MinerModel: ObservableObject {
     private var generation = 0
     private var sleeping = false
     private var submittingHash: String?
-    private var activePayout: Payout?
     private var observations: [NSObjectProtocol] = []
     private var timer: Timer?
     private var lastReview = Date.distantPast
@@ -55,7 +45,7 @@ final class MinerModel: ObservableObject {
     init() {
         // Version 1.0.0 kept the payout and power preference in UserDefaults.
         let defaults = UserDefaults.standard
-        var settings = MinerSettings(address: defaults.string(forKey: "payoutAddress") ?? "", network: .aden,
+        var settings = MinerSettings(address: defaults.string(forKey: "payoutAddress") ?? "",
                                      onlyOnAC: defaults.bool(forKey: "onlyOnAC"))
         var store: History?
         var startupError: String?
@@ -68,7 +58,7 @@ final class MinerModel: ObservableObject {
         } catch { startupError = error.localizedDescription }
         history = store
         address = settings.address
-        chain = settings.network
+        payout = try? Payout(settings.address)
         onlyOnAC = settings.onlyOnAC
         error = startupError
         displayTotals()
@@ -90,21 +80,19 @@ final class MinerModel: ObservableObject {
     }
 
     func start() {
-        guard !running else { return }
-        do {
-            guard history != nil else { throw MinerError("Mining history is unavailable. Check free disk space and reopen the app.") }
-            let payout = try Payout(address, on: chain)
-            address = address.trimmingCharacters(in: .whitespacesAndNewlines)
-            activePayout = payout
-            running = true
-            error = nil
-            evaluatePower()
-        } catch { self.error = error.localizedDescription }
+        guard !running, let payout else { return }
+        guard history != nil else {
+            error = "Mining history is unavailable. Check free disk space and reopen the app."
+            return
+        }
+        address = payout.address
+        running = true
+        error = nil
+        evaluatePower()
     }
 
     func stop() {
         running = false
-        activePayout = nil
         cancelWorker()
         status = "Stopped"
     }
@@ -118,7 +106,7 @@ final class MinerModel: ObservableObject {
     }
 
     private func evaluatePower() {
-        guard running, let payout = activePayout else { return }
+        guard running, let payout else { return }
         let power = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         let onBattery = IOPSGetProvidingPowerSourceType(power).takeUnretainedValue() as String == kIOPSBatteryPowerValue
         if sleeping || (onlyOnAC && onBattery) {
@@ -194,8 +182,15 @@ final class MinerModel: ObservableObject {
     }
 
     private func displayTotals() {
+        guard let chain = payout?.chain else {
+            totals = Totals()
+            return
+        }
         do { totals = try history?.totals(chain) ?? Totals() }
-        catch { self.error = error.localizedDescription }
+        catch {
+            totals = Totals()
+            self.error = error.localizedDescription
+        }
     }
 
     private func reviewHistory() {
