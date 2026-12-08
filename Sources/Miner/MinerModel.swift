@@ -7,12 +7,26 @@ import IOKit.ps
 final class MinerModel: ObservableObject {
     @Published var address: String {
         didSet {
-            UserDefaults.standard.set(address, forKey: "payoutAddress")
-            if !running { error = nil; displayTotals() }
+            guard oldValue != address else { return }
+            if !running { error = nil }
+            do { try history?.saveAddress(address) } catch { self.error = error.localizedDescription }
+        }
+    }
+    @Published var chain: Chain {
+        didSet {
+            guard oldValue != chain else { return }
+            if running { stop() }
+            error = nil
+            do { try history?.saveNetwork(chain) } catch { self.error = error.localizedDescription }
+            displayTotals()
         }
     }
     @Published var onlyOnAC: Bool {
-        didSet { UserDefaults.standard.set(onlyOnAC, forKey: "onlyOnAC"); evaluatePower() }
+        didSet {
+            guard oldValue != onlyOnAC else { return }
+            do { try history?.savePowerPreference(onlyOnAC) } catch { self.error = error.localizedDescription }
+            evaluatePower()
+        }
     }
     @Published private(set) var running = false
     @Published private(set) var status = "Ready"
@@ -20,7 +34,11 @@ final class MinerModel: ObservableObject {
     @Published private(set) var totals = Totals()
     @Published private(set) var error: String?
 
-    var chain: Chain { (try? Payout(address))?.chain ?? .main }
+    var convertedAddress: String? {
+        guard let payout = try? Payout(address, on: chain),
+              payout.address != address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+        return payout.address
+    }
     private let service = Service()
     private var history: History?
     private var worker: Task<Void, Never>?
@@ -35,14 +53,25 @@ final class MinerModel: ObservableObject {
     private var samples: [(end: Double, count: Int, elapsed: Double)] = []
 
     init() {
-        address = UserDefaults.standard.string(forKey: "payoutAddress") ?? ""
-        onlyOnAC = UserDefaults.standard.bool(forKey: "onlyOnAC")
+        // Version 1.0.0 kept the payout and power preference in UserDefaults.
+        let defaults = UserDefaults.standard
+        var settings = MinerSettings(address: defaults.string(forKey: "payoutAddress") ?? "", network: .aden,
+                                     onlyOnAC: defaults.bool(forKey: "onlyOnAC"))
+        var store: History?
+        var startupError: String?
         do {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                        appropriateFor: nil, create: true)
-            history = try History(directory: support.appendingPathComponent("Qbitcoin Miner", isDirectory: true))
-            displayTotals()
-        } catch { self.error = error.localizedDescription }
+            let local = try History(directory: support.appendingPathComponent("Qbitcoin Miner", isDirectory: true))
+            settings = try local.restoreSettings(migrating: settings)
+            store = local
+        } catch { startupError = error.localizedDescription }
+        history = store
+        address = settings.address
+        chain = settings.network
+        onlyOnAC = settings.onlyOnAC
+        error = startupError
+        displayTotals()
         let center = NSWorkspace.shared.notificationCenter
         observations.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sleeping = true; self?.evaluatePower() }
@@ -64,8 +93,8 @@ final class MinerModel: ObservableObject {
         guard !running else { return }
         do {
             guard history != nil else { throw MinerError("Mining history is unavailable. Check free disk space and reopen the app.") }
-            let payout = try Payout(address)
-            address = payout.address
+            let payout = try Payout(address, on: chain)
+            address = address.trimmingCharacters(in: .whitespacesAndNewlines)
             activePayout = payout
             running = true
             error = nil

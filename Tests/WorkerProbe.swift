@@ -14,7 +14,7 @@ import Foundation
         }
         if args.count == 2 { print("Core reference vectors passed on Neural Engine."); return }
         let search = Search(engine: engine, utility: URL(fileURLWithPath: args[2]))
-        let payout = try Payout(args[4])
+        let payout = try Payout(args[4], on: .regtest)
         let service = Service(base: URL(string: args[3])!)
         for height in 1...2 {
             guard let (template, _) = try await service.work(.regtest) else { throw MinerError("Missing work") }

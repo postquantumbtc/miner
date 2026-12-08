@@ -33,7 +33,11 @@ async def exercise(args, folder):
         base = f"http://127.0.0.1:{port}/miner/v1"
         descriptor = json.loads(node.rpc("getdescriptorinfo", "mldsa87(" + "22" * 32 + ")"))["descriptor"]
         address, = json.loads(node.rpc("deriveaddresses", descriptor))
-        process = await asyncio.create_subprocess_exec(args.probe, args.model, args.utility, base, address,
+        # Paste the Mainnet spelling while explicitly mining on regtest and verify the actual coinbase below.
+        encoders = runpy.run_path(str(args.core / "test/functional/test_framework/segwit_addr.py"))
+        program = bytes.fromhex(json.loads(node.rpc("validateaddress", address))["witness_program"])
+        pasted = encoders["encode_segwit_address"]("qbc", 2, program)
+        process = await asyncio.create_subprocess_exec(args.probe, args.model, args.utility, base, pasted,
                                                       stdout=asyncio.subprocess.PIPE)
         output, _ = await asyncio.wait_for(process.communicate(), 90)
         assert process.returncode == 0

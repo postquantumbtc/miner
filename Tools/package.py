@@ -49,6 +49,8 @@ def package(archive, tag):
         (stage / "Applications").symlink_to("/Applications")
         shutil.copyfile(info, app / "Info.plist")
         shutil.copyfile(ROOT / "COPYING", resources / "COPYING")
+        for logo in ("qbit-logo.svg", "qbit-symbol.svg"):
+            shutil.copyfile(ROOT / "Packaging" / logo, resources / logo)
         with tarfile.open(archive) as source:
             for member, dest in [("bin/qbit-util", mac / "qbit-util"), ("COPYING", resources / "Core-COPYING"),
                                  ("LICENSE-mldsa-native", resources / "LICENSE-mldsa-native")]:

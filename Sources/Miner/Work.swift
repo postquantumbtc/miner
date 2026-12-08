@@ -22,6 +22,15 @@ enum Chain: String, CaseIterable {
         #endif
         }
     }
+    var addressPrefix: String {
+        switch self {
+        case .main: return "qbc"
+        case .aden: return "aden"
+        #if MINER_TESTING
+        case .regtest: return "qbcrt"
+        #endif
+        }
+    }
     var genesis: String {
         switch self {
         case .main: return "0000072e42966adef84443a521477bfa0113e1c6329d1248aef34836b37d7d10"
@@ -73,35 +82,34 @@ struct Payout {
     let address: String
     let script: String
 
-    init(_ text: String) throws {
+    private static let alphabet = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l".utf8)
+    private static let bech32m: UInt32 = 0x2bc830a3
+
+    private static func polymod(_ prefix: String, _ words: [UInt8]) -> UInt32 {
+        let generators: [UInt32] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
+        var checksum: UInt32 = 1
+        for word in prefix.utf8.map({ $0 >> 5 }) + [0] + prefix.utf8.map({ $0 & 31 }) + words {
+            let top = checksum >> 25
+            checksum = ((checksum & 0x1ffffff) << 5) ^ UInt32(word)
+            for i in 0..<5 where (top >> i) & 1 != 0 { checksum ^= generators[i] }
+        }
+        return checksum
+    }
+
+    init(_ text: String, on chain: Chain) throws {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let error = MinerError("Enter a valid Mainnet (qbc1z…) or Aden Testnet (aden1z…) receiving address.")
         guard value.utf8.count <= 90, value == value.lowercased() || value == value.uppercased() else { throw error }
         let address = value.lowercased()
         guard let split = address.lastIndex(of: "1") else { throw error }
         let hrp = String(address[..<split])
-        switch hrp {
-        case "qbc": chain = .main
-        case "aden": chain = .aden
-        #if MINER_TESTING
-        case "qbcrt": chain = .regtest
-        #endif
-        default: throw error
-        }
-        let alphabet = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l".utf8)
+        guard [Chain.main.addressPrefix, Chain.aden.addressPrefix, chain.addressPrefix].contains(hrp) else { throw error }
         let words = try address[address.index(after: split)...].utf8.map { char -> UInt8 in
-            guard let index = alphabet.firstIndex(of: char) else { throw error }
+            guard let index = Self.alphabet.firstIndex(of: char) else { throw error }
             return UInt8(index)
         }
         guard words.count == 59, words[0] == 2 else { throw error }
-        let generators: [UInt32] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
-        var checksum: UInt32 = 1
-        for word in hrp.utf8.map({ $0 >> 5 }) + [0] + hrp.utf8.map({ $0 & 31 }) + words {
-            let top = checksum >> 25
-            checksum = ((checksum & 0x1ffffff) << 5) ^ UInt32(word)
-            for i in 0..<5 where (top >> i) & 1 != 0 { checksum ^= generators[i] }
-        }
-        guard checksum == 0x2bc830a3 else { throw error }
+        guard Self.polymod(hrp, words) == Self.bech32m else { throw error }
         var program = Data(), accumulator = 0, bits = 0
         for word in words.dropFirst().dropLast(6) {
             accumulator = ((accumulator << 5) | Int(word)) & 0xfff
@@ -112,7 +120,12 @@ struct Payout {
             }
         }
         guard program.count == 32, bits == 4, accumulator & 15 == 0 else { throw error }
-        self.address = address
+        // Both public networks pay the same witness program. Encode that program for the selected chain.
+        let payload = Array(words.dropLast(6))
+        let remainder = Self.polymod(chain.addressPrefix, payload + [0, 0, 0, 0, 0, 0]) ^ Self.bech32m
+        let check = (0..<6).map { UInt8((remainder >> (5 * (5 - $0))) & 31) }
+        self.chain = chain
+        self.address = chain.addressPrefix + "1" + String(decoding: (payload + check).map { Self.alphabet[Int($0)] }, as: UTF8.self)
         script = "5220" + program.hex
     }
 }

@@ -18,6 +18,11 @@ struct RecordedBlock {
     let hash: String
     let pendingWire: Data?
 }
+struct MinerSettings: Equatable {
+    var address: String
+    var network: Chain
+    var onlyOnAC: Bool
+}
 
 private enum SQLValue {
     case text(String), integer(Int64), real(Double), bytes(Data)
@@ -52,6 +57,10 @@ final class History {
                 state TEXT NOT NULL DEFAULT 'unknown', confirmations INTEGER NOT NULL DEFAULT 0, wire BLOB,
                 PRIMARY KEY(chain, hash))
             """)
+        try query("""
+            CREATE TABLE IF NOT EXISTS preferences (
+                id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL, network TEXT NOT NULL, only_on_ac INTEGER NOT NULL)
+            """)
     }
     deinit { sqlite3_close(db) }
 
@@ -81,6 +90,28 @@ final class History {
             """, [.text(payout.chain.rawValue), .text(solution.hash), .text(payout.address),
                   .integer(Int64(solution.height)), .integer(solution.attempts), .real(solution.seconds),
                   .integer(solution.reward), .real(Date().timeIntervalSince1970), .bytes(solution.wire)])
+    }
+
+    func restoreSettings(migrating previous: MinerSettings) throws -> MinerSettings {
+        try query("INSERT OR IGNORE INTO preferences(id,address,network,only_on_ac) VALUES(1,?,?,?)",
+                  [.text(previous.address), .text(previous.network.rawValue), .integer(previous.onlyOnAC ? 1 : 0)])
+        var result = previous
+        try query("SELECT address,network,only_on_ac FROM preferences WHERE id=1") { s in
+            result.address = String(cString: sqlite3_column_text(s, 0))
+            result.network = Chain(rawValue: String(cString: sqlite3_column_text(s, 1))) ?? .aden
+            result.onlyOnAC = sqlite3_column_int(s, 2) != 0
+        }
+        return result
+    }
+
+    func saveAddress(_ value: String) throws {
+        try query("UPDATE preferences SET address=? WHERE id=1", [.text(value)])
+    }
+    func saveNetwork(_ value: Chain) throws {
+        try query("UPDATE preferences SET network=? WHERE id=1", [.text(value.rawValue)])
+    }
+    func savePowerPreference(_ value: Bool) throws {
+        try query("UPDATE preferences SET only_on_ac=? WHERE id=1", [.integer(value ? 1 : 0)])
     }
 
     func records() throws -> [RecordedBlock] {

@@ -2,6 +2,18 @@ import AppKit
 import SwiftUI
 
 private let walletURL = URL(string: "https://wallet.postquantumbtc.org/")!
+private let wordmark = Bundle.main.url(forResource: "qbit-logo", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+private let menuSymbol: NSImage? = {
+    guard let url = Bundle.main.url(forResource: "qbit-symbol", withExtension: "svg"),
+          let artwork = NSImage(contentsOf: url) else { return nil }
+    // The status item reads the NSImage's intrinsic size, including on Retina displays.
+    let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { bounds in
+        artwork.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
+        return true
+    }
+    icon.isTemplate = true
+    return icon
+}()
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -27,7 +39,9 @@ struct MinerApp: App {
             Button("Quit Qbitcoin Miner") { miner.stop(); NSApp.terminate(nil) }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: miner.running ? "cpu.fill" : "cpu")
+                if let menuSymbol {
+                    Image(nsImage: menuSymbol)
+                } else { Text("QBIT") }
                 if miner.running { Text("\(miner.rate.formatted(.number.precision(.fractionLength(1))))/s").monospacedDigit() }
             }
             .accessibilityLabel("Qbitcoin Miner, \(miner.status), \(miner.rate.formatted()) attempts per second")
@@ -43,9 +57,24 @@ struct MinerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
-                Text("Qbitcoin Miner").font(.largeTitle.weight(.semibold))
+                HStack(spacing: 8) {
+                    if let wordmark {
+                        Image(nsImage: wordmark).renderingMode(scheme == .dark ? .template : .original)
+                            .resizable().scaledToFit().frame(width: 100, height: 37).foregroundStyle(.primary)
+                    } else { Text("Qbitcoin").font(.title.weight(.semibold)) }
+                    Text("Miner").font(.title.weight(.semibold))
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel("Qbitcoin Miner")
                 Spacer()
-                Text(miner.chain.name).font(.callout.weight(.medium)).foregroundStyle(accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Network").font(.caption).foregroundStyle(.secondary)
+                    Picker("Mining network", selection: $miner.chain) {
+                        Text(Chain.aden.name).tag(Chain.aden)
+                        Text(Chain.main.name).tag(Chain.main)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .accessibilityHint("Changing the network stops the current mining session.")
+                }.fixedSize()
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text("Wallet address").font(.headline)
@@ -55,6 +84,12 @@ struct MinerView: View {
                     .onSubmit { miner.start() }
                 Link("Create a wallet", destination: walletURL)
                     .accessibilityHint("Opens Qbitcoin Wallet in your browser")
+                if let converted = miner.convertedAddress {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(miner.chain.name) payout address").font(.caption.weight(.medium))
+                        Text(converted).font(.caption.monospaced()).textSelection(.enabled)
+                    }.foregroundStyle(.secondary)
+                }
             }
             HStack {
                 Button(miner.running ? "Stop Mining" : "Start Mining") {

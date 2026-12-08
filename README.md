@@ -5,8 +5,11 @@ Mine QBIT on an Apple silicon Mac with macOS 15 or newer. The app runs the Qbitc
 ## Start mining
 
 1. Open the disk image and drag **Qbitcoin Miner** into Applications. The DMG is unsigned and the application is distributed without Apple notarization. On first launch macOS may ask for approval in **System Settings → Privacy & Security → Open Anyway**. [Apple's first-launch instructions](https://support.apple.com/en-us/102445)
-2. Paste your Qbitcoin receiving address. **Create a wallet** opens [Qbitcoin Wallet](https://wallet.postquantumbtc.org/) in your browser. Save your recovery words there and copy the receiving address back to Miner.
-3. Select **Start Mining**. The address selects Mainnet or Aden Testnet. Closing the window keeps mining in the menu bar. Select **Stop Mining** or **Quit Qbitcoin Miner** to end the session. To pause when unplugged, enable **Only mine on power adapter**.
+2. Choose the mining network. **Aden Testnet** is selected on first use. Choose **Mainnet** to mine on the live network.
+3. Paste your Qbitcoin receiving address. Wallet uses the same key on both networks. Either public address format works. When its prefix differs from the selected network, Miner displays the equivalent payout address. **Create a wallet** opens [Qbitcoin Wallet](https://wallet.postquantumbtc.org/) in your browser.
+4. Select **Start Mining**. Closing the window keeps mining in the menu bar. Changing networks stops the current session. Select **Stop Mining** or **Quit Qbitcoin Miner** to end it. To pause when unplugged, enable **Only mine on power adapter**.
+
+Your receiving address, selected network, power preference and mined-block history are saved on this Mac and restored when you reopen Miner. Press **Start Mining** to begin a new session.
 
 **Mining speed** measures completed attempts over the last ten seconds. **Last block found** shows attempts and active search time for the winning candidate. **Total mined on this Mac** counts this installation's active-chain coinbase rewards including fees, separately for each network. Maturing rewards appear separately. Block one pays the project reserve. The local SQLite history survives restarts and reconciles confirmations and chain reorganizations with Core.
 
@@ -15,7 +18,7 @@ Mine QBIT on an Apple silicon Mac with macOS 15 or newer. The app runs the Qbitc
 On an Apple silicon Mac with Xcode and Python 3.10 or later, run the following command from this repository.
 
 ~~~sh
-python3 Tools/package.py --tag v1.0.0
+python3 Tools/package.py --tag v1.0.1
 ~~~
 
 The packager verifies the pinned SHA-256 of the Core v3.0.0 macOS archive, bundles its native `qbit-util` and compiles the included Core ML graph. The DMG and its SHA-256 manifest are written to `dist/`. An existing Core archive can be supplied with `--core-archive PATH`. Python, Xcode and a local node are build tools only.
