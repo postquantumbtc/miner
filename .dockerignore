@@ -1,0 +1,5 @@
+*
+!Gateway/
+!Gateway/server.py
+!Gateway/requirements.txt
+!Dockerfile

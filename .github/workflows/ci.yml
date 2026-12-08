@@ -1,0 +1,19 @@
+name: Mac release checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check address validation, history and the macOS app
+        run: sh Tests/check.sh
+      - name: Package the disk image and verify its checksum
+        run: |
+          python3 Tools/package.py
+          cd dist
+          shasum -a 256 -c SHA256SUMS
+          hdiutil verify Qbitcoin-Miner-macOS-arm64.dmg

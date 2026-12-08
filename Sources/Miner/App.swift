@@ -1,0 +1,101 @@
+import AppKit
+import SwiftUI
+
+private let walletURL = URL(string: "https://wallet.postquantumbtc.org/")!
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main
+struct MinerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var miner = MinerModel()
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        Window("Qbitcoin Miner", id: "miner") { MinerView(miner: miner) }
+            .windowResizability(.contentSize)
+            .defaultPosition(.center)
+        MenuBarExtra {
+            Text(miner.status)
+            if miner.running { Text("\(miner.rate.formatted(.number.precision(.fractionLength(1)))) attempts/s") }
+            Button("Open Miner") { openWindow(id: "miner"); NSApp.activate(ignoringOtherApps: true) }
+            if miner.running { Button("Stop Mining") { miner.stop() } }
+            Divider()
+            Button("Quit Qbitcoin Miner") { miner.stop(); NSApp.terminate(nil) }
+        } label: {
+            Image(systemName: miner.running ? "cpu.fill" : "cpu").accessibilityLabel("Qbitcoin Miner, \(miner.status)")
+        }
+    }
+}
+
+struct MinerView: View {
+    @ObservedObject var miner: MinerModel
+    @Environment(\.colorScheme) private var scheme
+    private var accent: Color { scheme == .dark ? Color(red: 0.68, green: 0.88, blue: 0.55) : Color(red: 0.15, green: 0.38, blue: 0.26) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text("Qbitcoin Miner").font(.largeTitle.weight(.semibold))
+                Spacer()
+                Text(miner.chain.name).font(.callout.weight(.medium)).foregroundStyle(accent)
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Wallet address").font(.headline)
+                TextField("Enter your receiving address", text: $miner.address)
+                    .textFieldStyle(.roundedBorder).controlSize(.large)
+                    .accessibilityLabel("Wallet address").disabled(miner.running)
+                    .onSubmit { miner.start() }
+                Link("Create a wallet", destination: walletURL)
+                    .accessibilityHint("Opens Qbitcoin Wallet in your browser")
+            }
+            HStack {
+                Button(miner.running ? "Stop Mining" : "Start Mining") {
+                    if miner.running { miner.stop() } else { miner.start() }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).tint(accent)
+                .disabled(!miner.running && miner.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer()
+                Text(miner.status).foregroundStyle(.secondary)
+            }
+            if let error = miner.error {
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            HStack(alignment: .top, spacing: 24) {
+                metric("Mining speed", miner.rate.formatted(.number.precision(.fractionLength(1))) + " attempts/s")
+                metric("Total mined on this Mac", amount(miner.totals.earned))
+            }
+            if miner.totals.maturing > 0 {
+                Text("Maturing: \(amount(miner.totals.maturing))").foregroundStyle(.secondary)
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 9) {
+                    if let block = miner.totals.last {
+                        let base = miner.chain == .aden ? "https://explorer.postquantumbtc.org/aden" : "https://explorer.postquantumbtc.org"
+                        Link("Block #\(String(block.height)) ↗", destination: URL(string: "\(base)/block/\(block.hash)")!)
+                            .accessibilityLabel("Open block \(block.height) in Explorer")
+                        Text("\(block.attempts.formatted()) attempts  ·  \(block.seconds.formatted(.number.precision(.fractionLength(2)))) s  ·  \(amount(block.reward))")
+                            .monospacedDigit()
+                    } else {
+                        Text("No blocks found on this Mac yet.").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+            } label: { Text("Last block found").font(.headline) }
+            Toggle("Only mine on power adapter", isOn: $miner.onlyOnAC).toggleStyle(.checkbox)
+        }
+        .padding(26).frame(width: 534).tint(accent)
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.callout).foregroundStyle(.secondary)
+            Text(value).font(.title2.weight(.medium)).monospacedDigit()
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
