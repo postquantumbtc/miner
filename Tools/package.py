@@ -42,12 +42,13 @@ def package(archive, tag):
     with tempfile.TemporaryDirectory(dir=build) as folder:
         temporary = Path(folder)
         stage = temporary / "image"
-        app = stage / "Qbitcoin Miner.app" / "Contents"
-        mac, resources = app / "MacOS", app / "Resources"
+        bundle = stage / "Qbitcoin Miner.app"
+        contents = bundle / "Contents"
+        mac, resources = contents / "MacOS", contents / "Resources"
         mac.mkdir(parents=True)
         resources.mkdir()
         (stage / "Applications").symlink_to("/Applications")
-        shutil.copyfile(info, app / "Info.plist")
+        shutil.copyfile(info, contents / "Info.plist")
         shutil.copyfile(ROOT / "COPYING", resources / "COPYING")
         for logo in ("qbit-logo.svg", "qbit-symbol.svg"):
             shutil.copyfile(ROOT / "Packaging" / logo, resources / logo)
@@ -69,8 +70,17 @@ def package(archive, tag):
                 subprocess.run(["sips", "-z", str(size * scale), str(size * scale), str(ROOT / "Packaging/Icon.png"),
                                 "--out", str(file)], stdout=subprocess.DEVNULL, check=True)
         run("iconutil", "-c", "icns", icons, "-o", resources / "Miner.icns")
+        # The arm64 linker seals the executable only. Seal the entire finished app locally.
+        run("codesign", "--force", "--sign", "-", "--timestamp=none", bundle)
         run("hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+", "-volname", "Qbitcoin Miner",
             "-srcfolder", stage, temporary / ASSET)
+        mount = temporary / "mounted"
+        mount.mkdir()
+        run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, temporary / ASSET)
+        try:
+            run("codesign", "--verify", "--deep", "--strict", "--all-architectures", mount / bundle.name)
+        finally:
+            run("hdiutil", "detach", "-quiet", mount)
         digest = hashlib.sha256((temporary / ASSET).read_bytes()).hexdigest()
         (temporary / ASSET).replace(dist / ASSET)
         (dist / "SHA256SUMS").write_text(f"{digest}  {ASSET}\n")
